@@ -21,6 +21,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then(() => sendResponse({ success: true }))
       .catch(err => {
         console.error("Failed to start recording:", err);
+        // Ensure state is updated when starting fails
+        chrome.storage.local.set({ isRecording: false, recordingError: err.toString() });
         sendResponse({ success: false, error: err.toString() });
       });
     return true; // Keep message channel open for async response
@@ -38,6 +40,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
     return true;
   } else if (message.action === 'DOWNLOAD_RECORDING') {
+    chrome.storage.local.set({ isRecording: false });
     chrome.downloads.download({
       url: message.url,
       filename: `recording_${new Date().getTime()}.webm`,
@@ -46,6 +49,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Close the offscreen document now that the download is initiated
       chrome.offscreen.closeDocument().catch(console.error);
     });
+  } else if (message.action === 'CAPTURE_FAILED') {
+    handleCaptureFailed(message.error);
   }
 });
 
@@ -53,6 +58,9 @@ async function startRecording(tabId) {
   const data = await chrome.storage.local.get(['isRecording']);
   if (data.isRecording) return;
   
+  // Clear any existing error state
+  await chrome.storage.local.set({ recordingError: null });
+
   await setupOffscreenDocument('offscreen.html');
   
   // Get stream ID for the target tab
@@ -75,8 +83,12 @@ async function stopRecording() {
   chrome.runtime.sendMessage({
     action: 'STOP_CAPTURE'
   });
-  
-  await chrome.storage.local.set({ isRecording: false });
 }
 
-
+function handleCaptureFailed(errorMsg) {
+  chrome.storage.local.set({
+    isRecording: false,
+    recordingError: errorMsg || 'Capture failed'
+  });
+  chrome.offscreen.closeDocument().catch(console.error);
+}
