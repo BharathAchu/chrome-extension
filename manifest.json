@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Tab Audio Recorder",
+  "version": "1.0",
+  "description": "Record audio exclusively from the active tab.",
+  "permissions": [
+    "tabCapture",
+    "activeTab",
+    "offscreen",
+    "downloads",
+    "storage"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Open Audio Recorder"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
