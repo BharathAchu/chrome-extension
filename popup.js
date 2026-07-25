@@ -4,20 +4,33 @@ document.addEventListener('DOMContentLoaded', async () => {
   const statusText = document.getElementById('statusText');
   const visualizer = document.getElementById('visualizer');
   const errorMsg = document.getElementById('errorMsg');
+  const bars = visualizer.querySelectorAll('.bar');
+
+  let visualizerPort = null;
 
   // Check current recording state and subscribe to changes
-  chrome.storage.local.get(['isRecording'], (result) => {
+  chrome.storage.local.get(['isRecording', 'recordingError'], (result) => {
+    if (result.recordingError) {
+      errorMsg.textContent = result.recordingError;
+    }
     setUIRecording(result.isRecording || false);
   });
 
   chrome.storage.onChanged.addListener((changes, namespace) => {
-    if (namespace === 'local' && changes.isRecording) {
-      setUIRecording(changes.isRecording.newValue);
+    if (namespace === 'local') {
+      if (changes.isRecording) {
+        setUIRecording(changes.isRecording.newValue);
+      }
+      if (changes.recordingError) {
+        errorMsg.textContent = changes.recordingError.newValue || '';
+      }
     }
   });
 
   recordBtn.addEventListener('click', async () => {
     errorMsg.textContent = '';
+    // Clear the error in storage too when user clicks the button
+    chrome.storage.local.set({ recordingError: null });
     
     // Get current tab
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -63,11 +76,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       btnText.textContent = 'Stop Recording';
       statusText.textContent = 'Recording in progress...';
       visualizer.classList.add('active');
+      connectVisualizer();
     } else {
       recordBtn.classList.remove('recording');
       btnText.textContent = 'Start Recording';
       statusText.textContent = 'Ready to record tab audio';
       visualizer.classList.remove('active');
+      disconnectVisualizer();
+      resetVisualizerBars();
     }
   }
 
@@ -75,5 +91,45 @@ document.addEventListener('DOMContentLoaded', async () => {
     recordBtn.classList.add('recording');
     btnText.textContent = 'Starting...';
     statusText.textContent = 'Initializing capture...';
+  }
+
+  function connectVisualizer() {
+    if (visualizerPort) return;
+    try {
+      visualizerPort = chrome.runtime.connect({ name: 'visualizer' });
+      visualizerPort.onMessage.addListener((msg) => {
+        if (msg.action === 'VISUALIZER_DATA' && msg.data) {
+          updateVisualizer(msg.data);
+        }
+      });
+      visualizerPort.onDisconnect.addListener(() => {
+        visualizerPort = null;
+        resetVisualizerBars();
+      });
+    } catch (e) {
+      console.error("Failed to connect visualizer port:", e);
+    }
+  }
+
+  function disconnectVisualizer() {
+    if (visualizerPort) {
+      visualizerPort.disconnect();
+      visualizerPort = null;
+    }
+  }
+
+  function updateVisualizer(data) {
+    bars.forEach((bar, idx) => {
+      // Map frequency intensity (0 - 255) to a clean height (8px to 36px)
+      const val = data[idx] || 0;
+      const height = 8 + (val / 255) * 28;
+      bar.style.height = `${height}px`;
+    });
+  }
+
+  function resetVisualizerBars() {
+    bars.forEach((bar) => {
+      bar.style.height = '';
+    });
   }
 });
